@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>番茄钟</title>
+  <style>
+    body { font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #1e1e2e; color: #cdd6f4; }
+    #time { font-size: 5rem; font-weight: 700; margin: 20px; }
+    button { font-size: 1rem; padding: 10px 20px; margin: 5px; border: none; border-radius: 8px; cursor: pointer; background: #89b4fa; color: #1e1e2e; font-weight: 600; }
+    button:hover { opacity: 0.85; }
+    .mode { margin-top: 20px; color: #a6adc8; }
+  </style>
+</head>
+<body>
+  <div id="time">25:00</div>
+  <div>
+    <button onclick="start()">开始</button>
+    <button onclick="pause()">暂停</button>
+    <button onclick="reset()">重置</button>
+  </div>
+  <div class="mode">专注 25 分钟</div>
+  <script>
+    let total = 25 * 60, left = total, timer = null;
+    const display = document.getElementById('time');
+    function render() {
+      const m = String(Math.floor(left / 60)).padStart(2, '0');
+      const s = String(left % 60).padStart(2, '0');
+      display.textContent = `${m}:${s}`;
+    }
+    function start() {
+      if (timer) return;
+      timer = setInterval(() => {
+        if (left > 0) { left--; render(); }
+        else { clearInterval(timer); timer = null; alert('时间到！'); }
+      }, 1000);
+    }
+    function pause() { clearInterval(timer); timer = null; }
+    function reset() { pause(); left = total; render(); }
+    render();
+  </script>
+</body>
+</html>
