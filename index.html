@@ -5,38 +5,304 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>番茄钟</title>
   <style>
-    body { font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #1e1e2e; color: #cdd6f4; }
-    #time { font-size: 5rem; font-weight: 700; margin: 20px; }
-    button { font-size: 1rem; padding: 10px 20px; margin: 5px; border: none; border-radius: 8px; cursor: pointer; background: #89b4fa; color: #1e1e2e; font-weight: 600; }
-    button:hover { opacity: 0.85; }
-    .mode { margin-top: 20px; color: #a6adc8; }
+    :root {
+      --bg: #1e1e2e;
+      --text: #cdd6f4;
+      --muted: #a6adc8;
+      --focus: #89b4fa;
+      --short: #a6e3a1;
+      --long: #cba6f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      transition: background 0.3s;
+    }
+    #modes {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .mode-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid #45475a;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    .mode-btn.active {
+      background: var(--focus);
+      color: #1e1e2e;
+      border-color: var(--focus);
+      font-weight: 700;
+    }
+    #time {
+      font-size: 5.5rem;
+      font-weight: 700;
+      margin: 10px 0;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 2px;
+    }
+    #controls {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    button {
+      font-size: 1rem;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #startBtn { background: var(--focus); color: #1e1e2e; }
+    #pauseBtn, #resetBtn { background: #45475a; color: var(--text); }
+    #status {
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      text-align: center;
+      line-height: 1.6;
+    }
+    #count {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
   </style>
 </head>
 <body>
-  <div id="time">25:00</div>
-  <div>
-    <button onclick="start()">开始</button>
-    <button onclick="pause()">暂停</button>
-    <button onclick="reset()">重置</button>
+  <div id="modes">
+    <button class="mode-btn active" data-mode="focus">专注</button>
+    <button class="mode-btn" data-mode="short">短休息</button>
+    <button class="mode-btn" data-mode="long">长休息</button>
   </div>
-  <div class="mode">专注 25 分钟</div>
+
+  <div id="time">25:00</div>
+
+  <div id="controls">
+    <button id="startBtn">开始</button>
+    <button id="pauseBtn">暂停</button>
+    <button id="resetBtn">重置</button>
+  </div>
+
+  <div id="status">专注 25 分钟</div>
+  <div id="count">今日完成：0 个番茄</div>
+
   <script>
-    let total = 25 * 60, left = total, timer = null;
+    const DURATIONS = {
+      focus: 25 * 60,
+      short: 5 * 60,
+      long: 15 * 60
+    };
+    const LABELS = {
+      focus: '专注',
+      short: '短休息',
+      long: '长休息'
+    };
+
+    const STORAGE_KEY = 'pomodoro-state-v1';
     const display = document.getElementById('time');
+    const statusEl = document.getElementById('status');
+    const countEl = document.getElementById('count');
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const modeBtns = document.querySelectorAll('.mode-btn');
+
+    let state = loadState();
+
+    function todayStr() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function defaultState() {
+      return {
+        mode: 'focus',
+        remaining: DURATIONS.focus,
+        running: false,
+        endAt: null,
+        completed: 0,
+        date: todayStr()
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const saved = JSON.parse(raw);
+        const base = defaultState();
+        const merged = { ...base, ...saved };
+        // 跨天重置完成数
+        if (merged.date !== todayStr()) {
+          merged.completed = 0;
+          merged.date = todayStr();
+        }
+        // 刷新后如果之前在运行，按时间戳恢复剩余时间
+        if (merged.running && merged.endAt) {
+          const left = Math.max(0, Math.round((merged.endAt - Date.now()) / 1000));
+          merged.remaining = left;
+          if (left === 0) merged.running = false;
+        } else {
+          merged.running = false;
+          merged.endAt = null;
+        }
+        return merged;
+      } catch {
+        return defaultState();
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function formatTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
     function render() {
-      const m = String(Math.floor(left / 60)).padStart(2, '0');
-      const s = String(left % 60).padStart(2, '0');
-      display.textContent = `${m}:${s}`;
+      display.textContent = formatTime(state.remaining);
+      document.title = `${formatTime(state.remaining)} - ${LABELS[state.mode]}`;
+      statusEl.textContent = `${LABELS[state.mode]} ${Math.round(DURATIONS[state.mode] / 60)} 分钟`;
+      countEl.textContent = `今日完成：${state.completed} 个番茄`;
+
+      modeBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === state.mode);
+      });
+
+      startBtn.disabled = state.running;
+      pauseBtn.disabled = !state.running;
     }
-    function start() {
-      if (timer) return;
-      timer = setInterval(() => {
-        if (left > 0) { left--; render(); }
-        else { clearInterval(timer); timer = null; alert('时间到！'); }
-      }, 1000);
+
+    // 提示音：用 Web Audio API 合成，不依赖音频文件
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.6);
+      } catch (e) {
+        console.warn('提示音失败', e);
+      }
     }
-    function pause() { clearInterval(timer); timer = null; }
-    function reset() { pause(); left = total; render(); }
+
+    function switchMode(mode, autoStart = false) {
+      state.mode = mode;
+      state.remaining = DURATIONS[mode];
+      state.running = false;
+      state.endAt = null;
+      if (autoStart) {
+        startTimer();
+      }
+      saveState();
+      render();
+    }
+
+    function startTimer() {
+      if (state.running || state.remaining <= 0) return;
+      state.running = true;
+      state.endAt = Date.now() + state.remaining * 1000;
+      saveState();
+      render();
+    }
+
+    function pauseTimer() {
+      if (!state.running) return;
+      const left = Math.max(0, Math.round((state.endAt - Date.now()) / 1000));
+      state.remaining = left;
+      state.running = false;
+      state.endAt = null;
+      saveState();
+      render();
+    }
+
+    function resetTimer() {
+      state.remaining = DURATIONS[state.mode];
+      state.running = false;
+      state.endAt = null;
+      saveState();
+      render();
+    }
+
+    function onComplete() {
+      state.running = false;
+      state.endAt = null;
+      beep();
+
+      if (state.mode === 'focus') {
+        state.completed += 1;
+        // 每完成 4 个番茄进入长休息，否则短休息
+        const nextMode = state.completed % 4 === 0 ? 'long' : 'short';
+        switchMode(nextMode, true);
+      } else {
+        // 休息结束回到专注
+        switchMode('focus', true);
+      }
+
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('番茄钟', {
+          body: state.mode === 'focus' ? '休息结束，开始专注！' : '专注结束，休息一下！'
+        });
+      }
+    }
+
+    // 主循环：用时间戳计算，避免后台节流导致不准
+    setInterval(() => {
+      if (!state.running) return;
+      const left = Math.max(0, Math.round((state.endAt - Date.now()) / 1000));
+      if (left <= 0) {
+        state.remaining = 0;
+        render();
+        onComplete();
+      } else if (left !== state.remaining) {
+        state.remaining = left;
+        render();
+      }
+    }, 250);
+
+    // 事件绑定
+    startBtn.addEventListener('click', startTimer);
+    pauseBtn.addEventListener('click', pauseTimer);
+    resetBtn.addEventListener('click', resetTimer);
+    modeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (state.running && !confirm('当前正在计时，切换模式会重置进度，确定吗？')) return;
+        switchMode(btn.dataset.mode);
+      });
+    });
+
+    // 首次点击请求通知权限（可选）
+    startBtn.addEventListener('click', () => {
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+      }
+    }, { once: true });
+
     render();
   </script>
 </body>
